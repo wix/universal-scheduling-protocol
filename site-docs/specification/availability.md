@@ -146,7 +146,7 @@ Returns available time slots for a service within a date range. Use the [Availab
     Availability queries remain public. When the booking questions extension is negotiated and the service has an applicable required `preflight` set, a conforming platform **MUST NOT** present buyer-selectable slots, select a slot, or create a hold until the business has returned an `eligible` decision for that buyer. The eligibility check reserves no capacity, so an `ineligible` or `requires_input` decision leaves no hold behind. A business **MAY** continue to expose raw availability to unassessed callers.
 
 !!! tip "Date Range Guidance"
-    Platforms **SHOULD** query at most 7 calendar days per request. Businesses **MAY** reject queries spanning more than their configured maximum by returning HTTP 422 with error code `range_too_wide`.
+    Platforms **SHOULD** query at most 7 calendar days per request. Businesses **MAY** reject queries spanning more than their configured maximum by returning HTTP 400 with error code `range_too_wide`.
 
 !!! note "Single-Service Design"
     Each query targets exactly one service. For multi-service scenarios, platforms **SHOULD** issue separate queries per service and correlate results client-side.

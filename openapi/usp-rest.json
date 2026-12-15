@@ -1116,6 +1116,9 @@
           "404": {
             "$ref": "#/components/responses/ServiceNotFound"
           },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
           "424": {
             "$ref": "#/components/responses/FailedDependency"
           },
@@ -1992,7 +1995,7 @@
           "Availability"
         ],
         "summary": "Query Availability",
-        "description": "Returns available time slots for a service within a date range. Platforms SHOULD query at most 7 calendar days per request. Businesses MAY reject wider ranges with HTTP 422 and error code range_too_wide. Slots are returned in ascending start order. See Section 9.1.2 of the specification for pagination semantics.",
+        "description": "Returns available time slots for a service within a date range. Platforms SHOULD query at most 7 calendar days per request. Businesses MAY reject wider ranges with HTTP 400 and error code range_too_wide. Slots are returned in ascending start order. See Section 9.1.2 of the specification for pagination semantics.",
         "operationId": "queryAvailability",
         "parameters": [
           {
@@ -2800,6 +2803,9 @@
           "412": {
             "$ref": "#/components/responses/PreconditionFailed"
           },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
           "424": {
             "$ref": "#/components/responses/FailedDependency"
           },
@@ -3155,6 +3161,9 @@
           },
           "412": {
             "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
           },
           "424": {
             "$ref": "#/components/responses/FailedDependency"
@@ -4097,6 +4106,12 @@
           "409": {
             "$ref": "#/components/responses/Conflict"
           },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "424": {
+            "$ref": "#/components/responses/FailedDependency"
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -4228,6 +4243,9 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -4310,6 +4328,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -4520,6 +4541,12 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/UnprocessableEntity"
+          },
+          "424": {
+            "$ref": "#/components/responses/FailedDependency"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
