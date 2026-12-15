@@ -1,5 +1,11 @@
 # Change Log
 
+## 15/12/26 at 08:22:06 by [Arjun Garg](mailto:arjun2075@gmail.com)
+
+- Added the `bq-flow-token-stale-revision` flow vector, cited it in Section 11.4.4, and stated the stale-token versus stale-answer distinction in the extensions preflight section, because a token issued against a superseded question-set revision had no illustrative conformance example: the hold carrying it returns `booking_eligibility_expired`, while a submission on an obsolete revision returns `booking_questions_changed`
+
+---
+
 ## 10/11/26 at 14:19:37 by [Ran Yahalom](mailto:ranya@wix.com)
 
 - Stated in Section 11.4.5 and on the extensions page that a submission which fails the answer-entry schema is a `validation_error`, and that question-level outcome codes apply only after the submission matches that schema. A bare value would otherwise be easy to report as `booking_question_answer_missing`
