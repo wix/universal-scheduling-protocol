@@ -1,0 +1,136 @@
+{
+  "expect": "reject",
+  "given": {
+    "service": {
+      "booking_question_sets": [
+        {
+          "completion_timing": "preflight",
+          "frequency": "every_booking",
+          "id": "eligibility",
+          "items": [
+            {
+              "id": "prior_reaction",
+              "kind": "question",
+              "label": {
+                "plain": "Have you ever reacted to hair dye?"
+              },
+              "required": true,
+              "schema": {
+                "type": "boolean"
+              }
+            }
+          ],
+          "purpose": "eligibility",
+          "revision": "r2"
+        }
+      ],
+      "id": "svc_color_90",
+      "type": "appointment"
+    },
+    "token": {
+      "buyer": "dana@example.com",
+      "expires_at": "2026-10-25T10:15:00Z",
+      "platform": "platform_a",
+      "service_id": "svc_color_90",
+      "set_revisions": {
+        "eligibility": "r1"
+      },
+      "value": "bqat_7Hc2kQ"
+    }
+  },
+  "id": "bq-flow-token-stale-revision",
+  "kind": "flow",
+  "notes": "The eligibility set moved from revision r1 to r2 after the token was issued. No answer is stale and no submission is presented, so this is token-only staleness: the hold carrying the pre-revision token is booking_eligibility_expired, not booking_questions_changed. A fresh check against r2 issues a new token and the hold succeeds.",
+  "outcome_code": "booking_eligibility_expired",
+  "requirement": "assessment-token-stale-revision",
+  "section": "11.4.4",
+  "then": {
+    "hold_created": true,
+    "http_status": 200
+  },
+  "when": [
+    {
+      "actor": "platform_a",
+      "at": "2026-10-25T10:05:00Z",
+      "result": {
+        "accepted": false,
+        "messages": [
+          {
+            "code": "booking_eligibility_expired",
+            "content": "The eligibility check expired. Please check again.",
+            "severity": "recoverable",
+            "type": "error"
+          }
+        ],
+        "hold_created": false
+      },
+      "step": "hold_slot",
+      "with": {
+        "booking_question_assessment_token": "bqat_7Hc2kQ",
+        "service_id": "svc_color_90",
+        "slot_id": "slot_20261028_1000",
+        "spots": 1
+      }
+    },
+    {
+      "at": "2026-10-25T10:05:30Z",
+      "result": {
+        "eligibility": {
+          "assessment_token": "bqat_Rz81p",
+          "decision": "eligible",
+          "expires_at": "2026-10-25T10:20:00Z"
+        }
+      },
+      "step": "check_eligibility",
+      "with": {
+        "booking_question_submissions": [
+          {
+            "answers": {
+              "prior_reaction": {
+                "value": false
+              }
+            },
+            "revision": "r2",
+            "set_id": "eligibility"
+          }
+        ],
+        "buyer": {
+          "email": "dana@example.com",
+          "first_name": "Dana",
+          "last_name": "Levi",
+          "phone_number": "+14155550123"
+        },
+        "service_id": "svc_color_90"
+      },
+      "actor": "platform_a"
+    },
+    {
+      "actor": "platform_a",
+      "at": "2026-10-25T10:06:00Z",
+      "result": {
+        "accepted": true,
+        "hold_id": "hold_bq_11",
+        "messages": []
+      },
+      "step": "hold_slot",
+      "with": {
+        "booking_question_assessment_token": "bqat_Rz81p",
+        "service_id": "svc_color_90",
+        "slot_id": "slot_20261028_1000",
+        "spots": 1
+      }
+    }
+  ],
+  "wrong_answers": [
+    {
+      "behaviour": "accept the token because it has not reached its expires_at",
+      "violates": "11.4.4 The assessment token",
+      "why": "The token records set revision r1; the live set is r2, so the decision it carries was made against questions the business no longer publishes."
+    },
+    {
+      "behaviour": "report booking_questions_changed for the stale token",
+      "violates": "11.4.4 The assessment token",
+      "why": "No submission is stale here; booking_questions_changed is the stale-answer outcome, and conflating the two sends the platform to re-ask questions instead of re-running the eligibility check."
+    }
+  ]
+}

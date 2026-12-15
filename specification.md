@@ -10953,7 +10953,8 @@ accepting the booking, and rejects a missing token with
 `booking_eligibility_expired`
 ([`bq-flow-token-expired-missing`](tests/vectors/flow/bq-flow-token-expired-missing.json)).
 A changed set revision or an expired token requires a fresh check; no previous
-decision is silently carried forward.
+decision is silently carried forward
+([`bq-flow-token-stale-revision`](tests/vectors/flow/bq-flow-token-stale-revision.json)).
 
 Public catalog discovery, registry search, and availability hints remain
 available without assessment. A business **MAY** expose raw availability, but a

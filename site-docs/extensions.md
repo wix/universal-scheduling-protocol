@@ -296,6 +296,11 @@ A conforming platform **MUST NOT** present buyer-selectable slots for a service
 with unresolved required preflight eligibility, and **MUST** treat only the
 business's `eligible` decision as eligibility.
 
+A change to an applicable question-set revision requires a fresh eligibility
+check. A hold carrying the old assessment token returns
+`booking_eligibility_expired`. A submission using an obsolete form revision
+instead returns `booking_questions_changed`.
+
 ### Submissions, state, and the buyer-input Action
 
 Answers travel as `booking_question_submissions[]`
