@@ -561,11 +561,11 @@
       }
     },
     "response": {
-      "status": 422,
+      "status": 400,
       "body": {
-        "type": "https://usp-protocol.dev/errors/validation-error",
-        "title": "Validation Error",
-        "status": 422,
+        "type": "https://usp-protocol.dev/errors/range-too-wide",
+        "title": "Range Too Wide",
+        "status": 400,
         "detail": "The requested date range exceeds the maximum allowed window of 31 days.",
         "errors": [
           {

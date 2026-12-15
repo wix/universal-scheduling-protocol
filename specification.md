@@ -2565,7 +2565,7 @@ the date range before querying.
 > **Date Range Guidance:** Platforms **SHOULD** query at most 7 calendar days
 > per request, consistent with the slot-query tier's intended use (see
 > [Section 4.4](#44-caching-strategy)). Businesses **MAY** reject queries
-> spanning more than their configured maximum by returning HTTP 422 with error
+> spanning more than their configured maximum by returning HTTP 400 with error
 > code `range_too_wide`. Platforms that need broader coverage should use the
 > [Availability Hint](#36-availability-hint) to identify productive date ranges
 > before issuing multiple bounded queries.

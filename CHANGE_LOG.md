@@ -1,5 +1,13 @@
 # Change Log
 
+## 15/12/26 at 15:32:03 by [Sascha Witaseck](mailto:329024400+saschawitaseck@users.noreply.github.com)
+
+- Declared `422 Unprocessable Entity` on the five operations where the specification requires a `validation_error` and `openapi/usp-rest.json` listed no 422: `POST /registry/search_business` and `POST /registry/search_services` (a search with no filter, or with a range filter that has no bound, Sections 6.2, 6.3 and 6.3.1), `POST /services/{service_id}/eligibility-checks` and `PUT /bookings/{booking_id}` (a booking-question submission that fails the answer-entry schema, Section 11.4.5, which names the eligibility check, Create and Update Booking, and UCP Create and Update Checkout as carriers; Create Booking already listed 422), and `POST /bookings/{booking_id}/reschedule` (an unknown `hold_id`, Section 4.2.1, whose conversion rules Section 5.3.6 applies to the new slot). A strict response validator or a generated client rejected each required response as undocumented
+- Declared `422 Unprocessable Entity` and `424 Failed Dependency` on `POST /registry/businesses` and `PUT /registry/businesses/{id}`. Section 6.1 names `profile_unreachable` and `validation_error` for registration failures, Section 6.5 repeats the profile check on update, and Section 9.4.3 maps `profile_unreachable` to 424, and `validation_error` and `profile_malformed` to 422. Neither operation listed either status
+- Corrected the `range_too_wide` status from HTTP 422 to HTTP 400 in the Section 4.3.1 date-range note, the `POST /availability/query` description in `openapi/usp-rest.json`, the availability page, and the playground's `range_too_wide` scenario, which also used the `validation-error` type. The Section 9.4.3 row and the shared `BadRequest` response example both give 400 with the `range-too-wide` type, and the note predates that row
+
+---
+
 ## 10/11/26 at 14:19:37 by [Ran Yahalom](mailto:ranya@wix.com)
 
 - Stated in Section 11.4.5 and on the extensions page that a submission which fails the answer-entry schema is a `validation_error`, and that question-level outcome codes apply only after the submission matches that schema. A bare value would otherwise be easy to report as `booking_question_answer_missing`
