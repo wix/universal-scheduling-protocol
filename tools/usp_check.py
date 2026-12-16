@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import functools
 import hashlib
 import json
 import re
@@ -791,14 +792,118 @@ def unb64u(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-def spec_error_codes() -> set[str]:
-    """Codes documented in the 10.1.1 verification error-code table."""
+def spec_verification_errors() -> dict[str, str]:
+    """The 10.1.1 verification error-code table: code -> HTTP status cell."""
     text = SPEC.read_text()
     start = text.find("Verification Error Codes")
     if start == -1:
-        return set()
+        return {}
     window = text[start:start + 4000]
-    return set(re.findall(r"^\|\s*`([a-z_]+)`\s*\|", window, re.M))
+    return {m.group(1): m.group(2) for m in
+            re.finditer(r"^\|\s*`([a-z_]+)`\s*\|\s*([^|]*?)\s*\|", window, re.M)}
+
+
+PROBLEM_TYPE_BASE = USP_ORIGIN + "/errors/"
+
+
+@functools.cache
+def spec_protocol_errors() -> dict[str, dict]:
+    """The 9.4.3 protocol-error table: code -> REST statuses, Problem type URI,
+    and JSON-RPC code, parsed once for every check that needs it.
+
+    9.4.3 is the authoritative transport mapping for every USPProtocolError
+    code; 10.1.1 details only the signature and proof rows. A row may permit
+    more than one REST status (``profile_unreachable``: 424, or 401 on a
+    privileged request), so statuses is a list. A row that does not carry all
+    six columns in their documented form is kept with a ``malformed`` reason,
+    so it fails as a broken table rather than vanishing from it.
+    """
+    text = SPEC.read_text()
+    start = text.find("#### 9.4.3")
+    if start == -1:
+        return {}
+    end = text.find("### 9.5", start)
+    window = text[start:end if end != -1 else start + 12000]
+    out: dict[str, dict] = {}
+    for m in re.finditer(r"^\|\s*`([a-z_]+)`\s*\|(.*)$", window, re.M):
+        code = m.group(1)
+        cells = [c.strip().strip("`") for c in m.group(2).rstrip().rstrip("|").split("|")]
+        if len(cells) != 5:
+            out[code] = {"malformed": f"{len(cells) + 1} columns, not 6"}
+            continue
+        _, status_cell, slug, jsonrpc, data_code = cells
+        statuses = [int(s) for s in re.findall(r"\b([45]\d\d)\b", status_cell)]
+        problem = None
+        if not statuses:
+            problem = "no 4xx or 5xx REST status"
+        elif slug != code.replace("_", "-"):
+            problem = f"Problem type slug {slug!r} is not {code.replace('_', '-')!r}"
+        elif not re.fullmatch(r"-?\d+", jsonrpc):
+            problem = f"JSON-RPC {jsonrpc!r} is not an integer"
+        elif data_code != code:
+            problem = f"data.code {data_code!r} is not {code!r}"
+        out[code] = {"malformed": problem} if problem else {
+            "statuses": statuses,
+            "problem_type": PROBLEM_TYPE_BASE + slug,
+            "jsonrpc_code": int(jsonrpc),
+        }
+    return out
+
+
+def protocol_error_problems(code, asserted: dict, table: dict[str, dict],
+                            enum: set[str], outcome_codes: set[str]) -> list[tuple[str, str]]:
+    """``(key, message)`` problems for one asserted protocol error.
+
+    ``asserted`` holds what the vector claims goes on the wire: ``http_status``
+    (REST), ``jsonrpc_code`` (MCP), and optionally ``problem_type``. Each one
+    present must equal the code's 9.4.3 row, and at least one transport value
+    is required, so a vector cannot name a code without pinning how it is sent.
+    """
+    if not isinstance(code, str):
+        return [("error-shape", f"error code {code!r} is not a string")]
+    problems: list[tuple[str, str]] = []
+    row = table.get(code)
+    if row is None:
+        hint = (" (it is a 9.4.2 business outcome: use outcome_code, carried at HTTP 200)"
+                if code in outcome_codes else "")
+        problems.append(("code-undocumented",
+                         f"error code {code!r} is not in the 9.4.3 protocol-error table{hint}"))
+    elif "malformed" in row:
+        problems.append(("code-row-malformed",
+                         f"the 9.4.3 row for error code {code!r} is malformed: {row['malformed']}"))
+    if code not in enum:
+        problems.append(("code-unenumerated",
+                         f"error code {code!r} is not in the OpenRPC USPProtocolError code enum"))
+    if row is None or "malformed" in row:
+        return problems
+    status = asserted.get("http_status")
+    jsonrpc = asserted.get("jsonrpc_code")
+    if status is None and jsonrpc is None:
+        problems.append(("reject-transport",
+                         f"{code!r} needs http_status (REST) or jsonrpc_code (MCP)"))
+    if status is not None and status not in row["statuses"]:
+        problems.append(("reject-status",
+                         f"{code!r} asserts HTTP {status}; 9.4.3 says "
+                         f"{' or '.join(map(str, row['statuses']))}"))
+    if jsonrpc is not None and jsonrpc != row["jsonrpc_code"]:
+        problems.append(("reject-jsonrpc",
+                         f"{code!r} asserts JSON-RPC {jsonrpc}; 9.4.3 says {row['jsonrpc_code']}"))
+    ptype = asserted.get("problem_type")
+    if ptype is not None and ptype != row["problem_type"]:
+        problems.append(("reject-problem-type",
+                         f"{code!r} asserts Problem type {ptype!r}; 9.4.3 says "
+                         f"{row['problem_type']!r}"))
+    return problems
+
+
+def transport_fields(*sources) -> dict:
+    """Merge the transport members a vector asserts, later sources winning."""
+    keys = ("http_status", "jsonrpc_code", "problem_type")
+    out: dict = {}
+    for source in sources:
+        if isinstance(source, dict):
+            out.update({k: source[k] for k in keys if k in source})
+    return out
 
 
 def spec_business_outcome_codes() -> set[str]:
@@ -1060,8 +1165,8 @@ def check_vectors(findings: Findings, expand: str | None = None) -> None:
         except ImportError:
             return None
 
-    documented = spec_error_codes()
     outcome_codes = spec_business_outcome_codes()
+    protocol_table = spec_protocol_errors()
     enum = set(resolve_pointer(
         json.loads(OPENRPC.read_text()),
         "/components/errors/USPProtocolError/data/properties/code/enum"))
@@ -1099,15 +1204,57 @@ def check_vectors(findings: Findings, expand: str | None = None) -> None:
                           "vector id is not cited anywhere in specification.md, "
                           "so prose and vectors can drift apart unnoticed")
 
+        # Protocol errors, on any vector kind, are checked against the 9.4.3
+        # row for their code: the vector-level reject_code (transport values
+        # top-level or in then), each variant's reject_code, and the error on
+        # any when step, the vector's own or a variant's.
         code = vector.get("reject_code")
-        if code:
-            if code not in documented:
-                findings.fail(f"VECTOR:{vid}:code-undocumented",
-                              f"reject_code {code!r} is not in the 10.1.1 error-code table")
-            if code not in enum:
-                findings.fail(f"VECTOR:{vid}:code-unenumerated",
-                              f"reject_code {code!r} is not in the OpenRPC "
-                              "USPProtocolError code enum")
+        then = vector.get("then") if isinstance(vector.get("then"), dict) else {}
+        asserted = [("", code, transport_fields(vector, then))] if code is not None else []
+        step_lists = [("", vector.get("when"))]
+        for i, variant in enumerate(vector.get("variants", []) or []):
+            if not isinstance(variant, dict):
+                continue
+            where = f"[{variant.get('case', i)}]"
+            if variant.get("reject_code") is not None:
+                asserted.append((where, variant["reject_code"],
+                                 transport_fields(variant, variant.get("then"))))
+            if "when" in variant:
+                step_lists.append((where, variant["when"]))
+        for where, steps in step_lists:
+            if not isinstance(steps, list):
+                continue
+            converted: dict = {}  # hold_id -> booking_id, from applied create_booking steps
+            for i, step in enumerate(steps):
+                if not isinstance(step, dict):
+                    continue
+                error = step.get("error")
+                params = step.get("with") if isinstance(step.get("with"), dict) else {}
+                hold = params.get("hold_id") if step.get("step") == "create_booking" else None
+                if error is None:
+                    result = step.get("result")
+                    if (hold and isinstance(result, dict) and result.get("accepted") is not False
+                            and result.get("booking_id")):
+                        converted.setdefault(hold, result["booking_id"])
+                    continue
+                if not isinstance(error, dict):
+                    findings.fail(f"VECTOR:{vid}{where}:error-shape",
+                                  f"when[{i}].error is not an object")
+                    continue
+                asserted.append((f"{where}[when[{i}]]", error.get("code"),
+                                 transport_fields(error)))
+                # 5.3.1: an idempotency_conflict on a converted hold_id carries
+                # the existing booking's booking_id; no other error carries one.
+                expected = (converted.get(hold)
+                            if error.get("code") == "idempotency_conflict" else None)
+                if error.get("booking_id") != expected:
+                    findings.fail(f"VECTOR:{vid}{where}:error-booking-id",
+                                  f"when[{i}].error.booking_id is {error.get('booking_id')!r}; "
+                                  f"5.3.1 calls for {expected!r}")
+        for where, err_code, transport in asserted:
+            for key, message in protocol_error_problems(err_code, transport, protocol_table,
+                                                        enum, outcome_codes):
+                findings.fail(f"VECTOR:{vid}{where}:{key}", message)
 
         # Flow vectors assert business outcomes rather than protocol errors,
         # so they are checked against the 9.4.2 table instead of the protocol
@@ -1129,7 +1276,7 @@ def check_vectors(findings: Findings, expand: str | None = None) -> None:
                               f"outcome_code {outcome!r} also appears in the "
                               "OpenRPC USPProtocolError enum, so the two error "
                               "families overlap")
-            status = vector.get("then", {}).get("http_status")
+            status = then.get("http_status")
             if status is not None and status != 200:
                 findings.fail(f"VECTOR:{vid}:outcome-status",
                               f"business outcome asserts HTTP {status}; 9.4.2 "
@@ -2076,14 +2223,23 @@ def check_business_only_access(findings: Findings) -> None:
 
 
 def check_binding_error_codes(findings: Findings) -> None:
-    """Every error code a binding can emit is defined in the §9.4 matrix."""
+    """Every error code a binding can emit is defined in the §9.4 matrix, the
+    9.4.3 table is well formed and holds exactly the OpenRPC USPProtocolError
+    codes, and every 10.1.1 status agrees with its 9.4.3 row."""
     text = SPEC.read_text()
-    matrix = set(spec_error_codes()) | spec_business_outcome_codes()
-
-    start = text.find("#### 9.4.3")
-    if start != -1:
-        window = text[start:text.find("\n#### 9.5", start)]
-        matrix |= set(re.findall(r"^\|\s*`([a-z_]+)`\s*\|", window, re.M))
+    protocol = spec_protocol_errors()
+    for code, row in protocol.items():
+        if "malformed" in row:
+            findings.fail(f"ERRCODE:9.4.3:{code}", f"malformed row: {row['malformed']}")
+    for code, status in sorted(spec_verification_errors().items()):
+        row = protocol.get(code)
+        if row is None:
+            findings.fail(f"ERRCODE:10.1.1:{code}", "not a 9.4.3 row")
+        elif "malformed" not in row and status not in map(str, row["statuses"]):
+            findings.fail(f"ERRCODE:10.1.1:{code}",
+                          f"10.1.1 says HTTP {status}; 9.4.3 says "
+                          f"{' or '.join(map(str, row['statuses']))}")
+    matrix = set(protocol) | spec_business_outcome_codes()
     # Extension codes are registered in their own sections by design.
     for marker in ("#### 11.1.6", "#### 11.4.9"):
         s = text.find(marker)
@@ -2094,10 +2250,13 @@ def check_binding_error_codes(findings: Findings) -> None:
     openrpc = json.loads(OPENRPC.read_text())
     enum = set(resolve_pointer(
         openrpc, "/components/errors/USPProtocolError/data/properties/code/enum"))
-    for code in sorted(enum - matrix):
+    for code in sorted(enum - set(protocol)):
         findings.fail(f"ERRCODE:openrpc:{code}",
                       "OpenRPC USPProtocolError can emit this code but the "
-                      "§9.4 matrix does not define it")
+                      "§9.4.3 table does not define it")
+    for code in sorted(set(protocol) - enum):
+        findings.fail(f"ERRCODE:9.4.3:{code}",
+                      "9.4.3 row is not in the OpenRPC USPProtocolError code enum")
 
     openapi = json.loads(OPENAPI.read_text())
     slugs = set(re.findall(r"usp-protocol\.dev/errors/([a-z0-9-]+)",

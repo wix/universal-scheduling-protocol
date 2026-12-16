@@ -2518,13 +2518,15 @@ the code matching the cause, and **MUST NOT** create a booking:
 | `expired` | No | `slot_unavailable` | stays `expired` |
 | `released` | Yes | `hold_expired` | stays `released` |
 | `released` | No | `slot_unavailable` | stays `released` |
-| `converted` | n/a | (success, idempotent replay) | stays `converted` |
+| `converted`, same parameters | n/a | (success, idempotent replay) | stays `converted` |
+| `converted`, different parameters | n/a | `idempotency_conflict` | stays `converted` |
 | `active`, but `party_size` exceeds `spots` | n/a | `capacity_exceeded` | stays `active` |
 
 Two consequences are deliberate. A `converted` hold replayed with the same
-request returns the **existing** booking rather than an error, which is what
-makes `hold_id` usable as the idempotency key described in
-[Section 5.3.1](#531-create-booking---post-bookings). And a `capacity_exceeded`
+parameters as the request that converted it returns the **existing** booking
+rather than an error, and one replayed with different parameters gets
+`idempotency_conflict`, which is what makes `hold_id` usable as the idempotency
+key described in [Section 5.3.1](#531-create-booking---post-bookings). And a `capacity_exceeded`
 rejection leaves the hold `active`, so the platform can retry with a
 `party_size` that fits instead of losing the reservation.
 
@@ -3173,10 +3175,10 @@ include `delivery_address`; the business **MUST** reject the request with
 
 > **Idempotency:** Duplicate booking submissions are a real concern — network retries can cause a buyer to be double-booked, which is a serious problem in scheduling (e.g., a patient booked twice for a medical appointment).
 >
-> - **With a hold:** When `hold_id` is present, the business **SHOULD** treat it as a natural idempotency key. A second `POST /bookings` with the same `hold_id` **MUST** return the existing booking rather than creating a duplicate.
+> - **With a hold:** When `hold_id` is present, the business **SHOULD** treat it as a natural idempotency key. Once the hold is converted, a later `POST /bookings` with the same `hold_id` and the same parameters ([Section 9.1.1](#911-idempotency)) as the request that converted it **MUST** return the existing booking rather than creating a duplicate. One with different parameters **MUST** be rejected with `idempotency_conflict`, with or without an `Idempotency-Key`, and the error **MUST** carry the existing booking's `booking_id`: as a `booking_id` member of the Problem Details on REST, and as `data.booking_id` on MCP. The business **MUST** be able to make that comparison for as long as it recognizes the `hold_id`; a `hold_id` it no longer recognizes is an unknown hold ([Section 4.2.1](#421-hold-conversion)). Test vector: [`110-hold-id-replayed-with-a-different-body`](tests/vectors/flow/110-hold-id-replayed-with-a-different-body.json).
 >
 >   Conversion is atomic, and the codes returned when it cannot proceed (`hold_expired`, `slot_unavailable`, `capacity_exceeded`) are specified in [Section 4.2.1](#421-hold-conversion), along with how `party_size` relates to the hold's `spots`.
-> - **Without a hold:** Platforms **SHOULD** send an `Idempotency-Key` header per [Section 9.1.1](#911-idempotency). The business **MUST** honor it — a second request with the same key **MUST** return the same booking that was created by the first request.
+> - **Without a hold:** Platforms **SHOULD** send an `Idempotency-Key` header per [Section 9.1.1](#911-idempotency). The business **MUST** honor it — a second request with the same key and the same parameters **MUST** return the same booking that was created by the first request.
 
 Request (with hold):
 
@@ -3964,6 +3966,9 @@ ordering matters and is not merely an optimization: the caller's `revision` was
 current when the original request succeeded, and that request changed it, so
 re-checking on retry would fail a call that had already been applied - turning a
 dropped response into a permanent error.
+
+**Test vector:** [`108-stale-revision-rejected`](tests/vectors/flow/108-stale-revision-rejected.json)
+pins both rules.
 
 **Applicability.** Conditional writes are defined for **bookings and waitlist
 entries** - the two resource types that carry `revision`, and the same pair
@@ -7626,6 +7631,9 @@ with [draft-ietf-httpapi-idempotency-key-header]:
   with all state-modifying requests.
 - The business **MUST** store the idempotency key with the operation result for
   at least 24 hours.
+- Two requests have the same parameters when they call the same operation on the
+  same resource and their bodies are equal as parsed JSON (on MCP, the tool
+  `arguments` without `_meta`).
 - If the business receives a request with a previously seen `Idempotency-Key` and
   the same parameters, it **MUST** return the cached result without re-executing
   the operation.
@@ -7653,6 +7661,9 @@ Idempotency is critical for booking operations where network retries could
 create duplicate reservations. For read-only operations (`GET`,
 `POST /services/list`, `POST /availability/query`), idempotency keys are not
 required.
+
+**Test vector:** [`109-idempotency-key-reused-with-a-different-body`](tests/vectors/flow/109-idempotency-key-reused-with-a-different-body.json)
+pins both cases.
 
 #### 9.1.2 Pagination
 
@@ -8484,7 +8495,7 @@ fully allocated, so codes added after that allocation are distinguished by
 | `pop_proof_replayed`     | The proof's `jti` was already seen inside the freshness window.                                                             | `401 Unauthorized`          | `pop-proof-replayed`     | `-32001` | `pop_proof_replayed`     |
 | `proof_nonce_required`   | The business requires a nonce; the response carries `data.nonce`.                                                           | `401 Unauthorized`          | `proof-nonce-required`   | `-32001` | `proof_nonce_required`   |
 | `revision_mismatch`      | Conditional-write precondition failed: the `If-Match` / `_meta.usp.if_match` revision is stale ([Section 5.6](#56-conditional-writes-and-concurrency)). | `412 Precondition Failed`   | `revision-mismatch`      | `-32002` | `revision_mismatch`      |
-| `idempotency_conflict`   | An idempotency key was reused with a different request payload ([Section 9.1.1](#911-idempotency)).                          | `409 Conflict`              | `idempotency-conflict`   | `-32602` | `idempotency_conflict`   |
+| `idempotency_conflict`   | An idempotency key or a converted `hold_id` was reused with different parameters; for a `hold_id` the response carries `booking_id` ([Section 9.1.1](#911-idempotency), [Section 5.3.1](#531-create-booking---post-bookings)). | `409 Conflict`              | `idempotency-conflict`   | `-32602` | `idempotency_conflict`   |
 | `payment_unverifiable`   | A `confirm-payment` cannot be verified because the business has no price to check it against, for example the booking's service no longer exists or a payable service states no price. The booking is not confirmed ([Section 5.3.7](#537-confirm-payment---post-bookingsbooking_idconfirm-payment)). | `409 Conflict`              | `payment-unverifiable`   | `-32002` | `payment_unverifiable`   |
 | `confirmation_failed`    | A `confirm-payment` was accepted, but the booking did not reach its post-payment status. The booking is not confirmed and the payment needs reversal ([Section 5.3.7](#537-confirm-payment---post-bookingsbooking_idconfirm-payment)). | `409 Conflict`              | `confirmation-failed`    | `-32002` | `confirmation_failed`    |
 | `cursor_expired`         | The supplied pagination cursor is no longer honored; restart from the first page ([Section 9.1.2](#912-pagination)).         | `400 Bad Request`           | `cursor-expired`         | `-32602` | `cursor_expired`         |

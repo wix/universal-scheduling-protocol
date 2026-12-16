@@ -1,0 +1,100 @@
+{
+  "id": "108-stale-revision-rejected",
+  "section": "5.6",
+  "requirement": "conditional-write-stale-revision",
+  "kind": "flow",
+  "binding": ["rest", "mcp"],
+  "expect": "reject",
+  "notes": "Two agents hold valid credentials for the same booking. Agent A moves it from 09:00 to 14:00. Agent B, which last read the booking at 09:00, then cancels it with the old revision. Without the precondition, B cancels an appointment it has never seen. The cancel must fail with revision_mismatch, which is 412 on REST and -32002 on MCP, not the 409 used for idempotency conflicts. The variant pins the ordering rule: A's own retry of the reschedule, with the same Idempotency-Key and the now-stale revision, is a replay and returns the stored result.",
+  "given": {
+    "service": {
+      "id": "svc_haircut_001",
+      "type": "appointment",
+      "requires_payment": false,
+      "confirmation_mode": "auto"
+    },
+    "booking": {
+      "id": "bkg_rev_001",
+      "status": "confirmed",
+      "service_id": "svc_haircut_001",
+      "slot": { "id": "slot_20270315_0900", "start": "2027-03-15T09:00:00Z", "end": "2027-03-15T09:45:00Z", "duration": "PT45M" },
+      "revision": "r7"
+    }
+  },
+  "when": [
+    {
+      "at": "2027-03-14T10:00:00Z",
+      "step": "reschedule_booking",
+      "actor": "agent_a",
+      "with": { "booking_id": "bkg_rev_001", "slot_id": "slot_20270315_1400" },
+      "precondition": { "if_match": "r7", "idempotency_key": "6f1c2a4e-8d3b-4f7a-9c2e-1b5d7e9a0c3f" },
+      "result": { "accepted": true, "http_status": 200, "slot_id": "slot_20270315_1400", "revision": "r8" }
+    },
+    {
+      "at": "2027-03-14T10:00:05Z",
+      "step": "cancel_booking",
+      "actor": "agent_b",
+      "with": { "booking_id": "bkg_rev_001" },
+      "precondition": { "if_match": "r7" },
+      "notes": "Agent B read the booking before agent A's reschedule landed.",
+      "error": {
+        "code": "revision_mismatch",
+        "http_status": 412,
+        "jsonrpc_code": -32002,
+        "problem_type": "https://usp-protocol.dev/errors/revision-mismatch"
+      }
+    }
+  ],
+  "then": {
+    "booking_status": "confirmed",
+    "slot_id": "slot_20270315_1400",
+    "revision": "r8",
+    "platform_may_retry": true,
+    "retry_guidance": "Agent B re-reads the booking with GET /bookings/bkg_rev_001, sees the 14:00 slot and revision r8, and cancels with If-Match: r8 only if the buyer still wants that."
+  },
+  "variants": [
+    {
+      "case": "agent A retries its reschedule after a lost response: same Idempotency-Key, If-Match still r7",
+      "expect": "accept",
+      "when": [
+        {
+          "at": "2027-03-14T10:00:00Z",
+          "step": "reschedule_booking",
+          "actor": "agent_a",
+          "with": { "booking_id": "bkg_rev_001", "slot_id": "slot_20270315_1400" },
+          "precondition": { "if_match": "r7", "idempotency_key": "6f1c2a4e-8d3b-4f7a-9c2e-1b5d7e9a0c3f" },
+          "result": { "accepted": true, "http_status": 200, "slot_id": "slot_20270315_1400", "revision": "r8" },
+          "notes": "The response is lost."
+        },
+        {
+          "at": "2027-03-14T10:00:10Z",
+          "step": "reschedule_booking",
+          "actor": "agent_a",
+          "with": { "booking_id": "bkg_rev_001", "slot_id": "slot_20270315_1400" },
+          "precondition": { "if_match": "r7", "idempotency_key": "6f1c2a4e-8d3b-4f7a-9c2e-1b5d7e9a0c3f" },
+          "result": { "accepted": true, "http_status": 200, "slot_id": "slot_20270315_1400", "revision": "r8" },
+          "notes": "The retry: r7 is stale now, but the key and parameters match when[0], so it is a replay."
+        }
+      ],
+      "then": { "booking_status": "confirmed", "slot_id": "slot_20270315_1400", "revision": "r8", "re_executed": false },
+      "why": "Sections 5.6 and 9.1.1: a replay returns the stored result without re-evaluating the precondition. The reschedule itself changed the revision, so re-checking would fail a call that already succeeded."
+    }
+  ],
+  "wrong_answers": [
+    {
+      "behaviour": "apply the cancel because agent B's credential is valid",
+      "violates": "5.6",
+      "why": "The precondition is present and stale, so the write MUST NOT be applied. Agent B cancels a 14:00 appointment it never saw."
+    },
+    {
+      "behaviour": "reject the cancel with 409 Conflict or idempotency_conflict",
+      "violates": "5.6 and 9.4.3",
+      "why": "409 is for a reused idempotency key or a confirm-payment conflict. A platform that gets it cannot tell that someone else changed the booking, so it does not know to re-read."
+    },
+    {
+      "behaviour": "re-check If-Match on agent A's replay and return 412",
+      "violates": "5.6 and 9.1.1",
+      "why": "A lost response becomes a permanent failure for a reschedule that already happened."
+    }
+  ]
+}

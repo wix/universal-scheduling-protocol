@@ -27,15 +27,25 @@ vectors write those cases down.
 | Directory | Asserts | Code field | Carried as |
 |---|---|---|---|
 | `pop/` | Protocol errors on the authentication path | `reject_code` | 4xx Problem Details / JSON-RPC `error` |
-| `flow/` | Business outcomes on the booking path (`kind: flow`), and composed scenarios (`kind: compose`) | `outcome_code` | HTTP 200 with the code in `messages[]` |
-| `wire/` | On-the-wire shape rules a schema cannot express | none | A producer conformance failure, not an error code |
-| `eval/` | Booking-question condition evaluation | none | Recomputed applicability, not an error code |
+| `flow/` | Business outcomes on the booking path (`kind: flow`), composed scenarios (`kind: compose`), and protocol errors such as a stale revision | `outcome_code`, or `reject_code` or a step `error` for a protocol error | HTTP 200 with the code in `messages[]`; a protocol error as Problem Details / JSON-RPC `error` per the §9.4.3 table |
+| `wire/` | On-the-wire shape rules a schema cannot express | none (a step `error` is allowed) | A producer conformance failure, not an error code |
+| `eval/` | Booking-question condition evaluation | none (a step `error` is allowed) | Recomputed applicability, not an error code |
 | `fixtures/` | Reusable building blocks for composed vectors | none | Never cited; validated on their own |
 
 The two code fields are checked against different mirrors and a vector may not
-set both: a case is either a protocol error or a business outcome, never both. A
-`reject_code` must appear in the §10.1.1 table and the OpenRPC
-`USPProtocolError` enum. An `outcome_code` must appear in the §9.4.2
+set both: a case is either a protocol error or a business outcome, never both.
+
+A protocol error is asserted on any vector kind with `reject_code` (on the
+vector or on a variant) or with `error` on the `when` step that returns it:
+`{"code", "http_status", "jsonrpc_code", "problem_type"}`, plus `booking_id` on an `idempotency_conflict` for a converted `hold_id`. The code must be a
+row of the §9.4.3 table and appear in the OpenRPC `USPProtocolError` enum. At
+least one of `http_status` and `jsonrpc_code` must be present (for
+`reject_code`, on the vector or variant or in its `then`), and every value
+present must equal that row: one of its REST statuses, its JSON-RPC code, and
+`https://usp-protocol.dev/errors/{slug}` for `problem_type`. This makes every
+§9.4.3 code pinnable, on the step that returns it.
+
+An `outcome_code` must appear in the §9.4.2
 business-outcome table or an extension business-outcome table it points to
 (§11.4.9), and must *not* appear in that enum, which is how the checker proves
 the two error families stay disjoint.
@@ -51,7 +61,7 @@ One JSON object per file, under `pop/`.
 | `requirement` | Short slug for the rule under test. |
 | `binding` | `rest`, `mcp`, or both. |
 | `expect` | `accept` or `reject`. |
-| `reject_code` | For `reject` vectors. Must appear in the §10.1.1 error-code table **and** the OpenRPC `USPProtocolError` enum. |
+| `reject_code` | For `reject` vectors. A §9.4.3 code in the OpenRPC `USPProtocolError` enum; transport values as above. |
 | `notes` | What the vector is for, and what a naive implementation gets wrong. |
 | `key` | Public JWK, its RFC 7638 thumbprint, and — for reproducibility — the raw private key. |
 | `proof` | Compact JWS. Really signed; the checker verifies it. |
@@ -72,8 +82,9 @@ byte-level ones, so they read as given / when / then.
 | `kind` | `flow`. |
 | `expect` | `accept` or `reject`. |
 | `outcome_code` | For `reject` cases. Must be a §9.4.2 business-outcome code. |
+| `reject_code` | For `reject` cases that are protocol errors. Must be a §9.4.3 code in the OpenRPC `USPProtocolError` enum; transport values as above. |
 | `given` | Starting state: the service, slot, capacity, and any hold. |
-| `when` | Ordered steps with timestamps. Interleaved actors make the race explicit. |
+| `when` | Ordered steps with timestamps. Interleaved actors make the race explicit. A step that returns a protocol error carries it in `error` (see above); an applied step carries its `result`. A variant may carry its own `when`. |
 | `then` | The required observable result, including capacity afterwards and whether a retry is worthwhile. |
 | `wrong_answers` | Plausible implementations that violate the rule, and what each one costs. |
 | `cases` / `variants` | Additional scenarios sharing the same setup. |
@@ -92,6 +103,9 @@ implement rather than checking that they already did.
 | `105-confirmation-mode-guard` | `confirm` from `pending` is legal only in manual mode. An auto-mode UCP-Native leftover that is still `pending` MUST be rejected with `invalid_transition` at HTTP 200; a booking-scoped credential MUST NOT authorize the call. |
 | `106-ucp-native-fixed-deposit` | UCP-Native `deposit_required` with a fixed deposit: full checkout total, one selected term, one immediate schedule, balance `due_at` equal to slot start, order `accepted_term`, no `split_payments`. |
 | `107-ucp-native-percentage-deposit` | Same shape with a percentage catalog deposit whose immediate amount is the business-computed integer 4000, not a platform-side 20 percent of total. |
+| `108-stale-revision-rejected` | A cancel with a revision from before another agent's reschedule gets `revision_mismatch`: 412 on REST, -32002 on MCP, not 409. The rescheduling agent's own replay returns the stored result without re-checking `If-Match`. |
+| `109-idempotency-key-reused-with-a-different-body` | A lost response, then a retry for another slot under the same key. Returning the cached booking reports the wrong time as booked; the retry gets `idempotency_conflict`: 409 on REST, -32602 on MCP. |
+| `110-hold-id-replayed-with-a-different-body` | The same with a `hold_id` and no key: a retry with a corrected address gets `idempotency_conflict` carrying the `booking_id`, not the existing booking, and the address is changed with `PUT /bookings/{booking_id}`. An identical retry returns the booking. |
 
 ## Format: `wire/`
 
@@ -252,7 +266,11 @@ secret and must never be used for anything.** `K1` is the legitimate platform;
 - `expected_claims` matches the signed payload.
 - A `pop_key_mismatch` vector actually uses a key differing from the credential's
   `cnf.jkt` — otherwise it would pass while testing nothing.
-- Every `reject_code` is reachable from both error-code mirrors.
+- Every `reject_code` and step `error` is a §9.4.3 row and in the OpenRPC enum,
+  and its asserted REST status, JSON-RPC code and Problem type match that row.
+- An `idempotency_conflict` on a `create_booking` step whose `hold_id` an earlier
+  applied step converted carries that step's `booking_id`, and no other step
+  `error` carries one.
 - Every `id` is cited in `specification.md`.
 - Every `wire/` case's schema validity, member-name violations, semantic
   errors, answer cases, and conformance match what the vector asserts.

@@ -1,0 +1,173 @@
+{
+  "id": "110-hold-id-replayed-with-a-different-body",
+  "section": "5.3.1",
+  "requirement": "hold-id-different-parameters",
+  "kind": "flow",
+  "binding": [
+    "rest",
+    "mcp"
+  ],
+  "expect": "reject",
+  "notes": "A repair where the business travels to the buyer. The first POST /bookings converts the hold with the buyer's old address and the response is lost. The platform retries with the same hold_id, no Idempotency-Key, and a corrected delivery_address. Returning the existing booking would make the retry look like a success while the business kept the old address, and the technician would go there. A reused hold_id with different parameters gets idempotency_conflict, as a reused Idempotency-Key does: 409 on REST, -32602 with data.code idempotency_conflict on MCP, carrying the booking_id the hold became.",
+  "given": {
+    "service": {
+      "id": "svc_boiler_repair",
+      "type": "field_service",
+      "channel": {
+        "type": "at_buyer_location"
+      },
+      "requires_payment": false,
+      "confirmation_mode": "auto"
+    },
+    "hold": {
+      "id": "hold_rep_001",
+      "slot_id": "slot_20270315_0900",
+      "service_id": "svc_boiler_repair",
+      "spots": 1,
+      "expires_at": "2027-03-10T10:05:00Z",
+      "status": "active"
+    }
+  },
+  "when": [
+    {
+      "at": "2027-03-10T10:00:00Z",
+      "step": "create_booking",
+      "notes": "The hold converts; the response is lost.",
+      "with": {
+        "service_id": "svc_boiler_repair",
+        "slot_id": "slot_20270315_0900",
+        "hold_id": "hold_rep_001",
+        "buyer": {
+          "first_name": "Alice",
+          "last_name": "Williams",
+          "email": "alice@example.com"
+        },
+        "delivery_address": {
+          "line1": "1 Example Street",
+          "city": "Example City",
+          "country": "US"
+        }
+      },
+      "result": {
+        "accepted": true,
+        "http_status": 201,
+        "booking_id": "bkg_rep_001",
+        "hold_status": "converted"
+      }
+    },
+    {
+      "at": "2027-03-10T10:01:00Z",
+      "step": "create_booking",
+      "notes": "Retry with the same hold_id and a corrected line1.",
+      "with": {
+        "service_id": "svc_boiler_repair",
+        "slot_id": "slot_20270315_0900",
+        "hold_id": "hold_rep_001",
+        "buyer": {
+          "first_name": "Alice",
+          "last_name": "Williams",
+          "email": "alice@example.com"
+        },
+        "delivery_address": {
+          "line1": "11 Example Street",
+          "city": "Example City",
+          "country": "US"
+        }
+      },
+      "error": {
+        "code": "idempotency_conflict",
+        "http_status": 409,
+        "jsonrpc_code": -32602,
+        "problem_type": "https://usp-protocol.dev/errors/idempotency-conflict",
+        "booking_id": "bkg_rep_001"
+      }
+    }
+  ],
+  "then": {
+    "booking_created": false,
+    "booking_unchanged": true,
+    "platform_may_retry": false,
+    "retry_guidance": "The error names bkg_rep_001. Resending the original body with the same hold_id returns it. Then change the address with PUT /bookings/bkg_rep_001 (Section 5.3.3)."
+  },
+  "variants": [
+    {
+      "case": "identical retry with the same hold_id",
+      "expect": "accept",
+      "when": [
+        {
+          "at": "2027-03-10T10:00:00Z",
+          "step": "create_booking",
+          "notes": "The hold converts; the response is lost.",
+          "with": {
+            "service_id": "svc_boiler_repair",
+            "slot_id": "slot_20270315_0900",
+            "hold_id": "hold_rep_001",
+            "buyer": {
+              "first_name": "Alice",
+              "last_name": "Williams",
+              "email": "alice@example.com"
+            },
+            "delivery_address": {
+              "line1": "1 Example Street",
+              "city": "Example City",
+              "country": "US"
+            }
+          },
+          "result": {
+            "accepted": true,
+            "http_status": 201,
+            "booking_id": "bkg_rep_001",
+            "hold_status": "converted"
+          }
+        },
+        {
+          "at": "2027-03-10T10:01:00Z",
+          "step": "create_booking",
+          "notes": "Retry with the same hold_id and the same body.",
+          "with": {
+            "service_id": "svc_boiler_repair",
+            "slot_id": "slot_20270315_0900",
+            "hold_id": "hold_rep_001",
+            "buyer": {
+              "first_name": "Alice",
+              "last_name": "Williams",
+              "email": "alice@example.com"
+            },
+            "delivery_address": {
+              "line1": "1 Example Street",
+              "city": "Example City",
+              "country": "US"
+            }
+          },
+          "result": {
+            "accepted": true,
+            "http_status": 201,
+            "booking_id": "bkg_rep_001",
+            "hold_status": "converted"
+          }
+        }
+      ],
+      "then": {
+        "booking_created": false
+      },
+      "why": "Sections 4.2.1 and 5.3.1: a converted hold replayed with the same parameters returns the existing booking."
+    }
+  ],
+  "wrong_answers": [
+    {
+      "behaviour": "return the existing booking for any POST that carries a converted hold_id",
+      "violates": "5.3.1 and 9.1.1",
+      "why": "The platform records the corrected address as booked while the business keeps the old one, so the technician goes to the wrong door. With an Idempotency-Key also present, the hold_id rule and 9.1.1 would answer the same request in opposite ways."
+    },
+    {
+      "behaviour": "treat the retry as an update and apply the new address",
+      "violates": "5.3.1 and 5.3.3",
+      "why": "A replay that edits turns every lost-response retry into an unaudited change and bypasses PUT /bookings/{booking_id}."
+    },
+    {
+      "behaviour": "return idempotency_conflict without booking_id",
+      "violates": "5.3.1",
+      "why": "The platform cannot tell a converted hold from a reused Idempotency-Key, and cannot learn which booking the hold became."
+    }
+  ]
+}
