@@ -99,6 +99,7 @@ State-modifying operations (booking creation, cancellation, rescheduling, hold c
 
 - The platform **SHOULD** send an `Idempotency-Key` header (UUID v4 recommended) with all state-modifying requests.
 - The business **MUST** store the idempotency key with the operation result for at least 24 hours.
+- Two requests have the same parameters when they have the same method and path and their bodies are equal as parsed JSON.
 - If the business receives a request with a previously seen key **and the same parameters**, it **MUST** return the cached result without re-executing.
 - If the business receives a request with a previously seen key **but different parameters**, it **MUST** return `409 Conflict`.
 

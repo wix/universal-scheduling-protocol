@@ -1,5 +1,12 @@
 # Change Log
 
+## 16/12/26 at 21:35:00 by [Sascha Witaseck](mailto:329024400+saschawitaseck@users.noreply.github.com)
+
+- Section 5.3.1 said a second `POST /bookings` with the same `hold_id` returns the existing booking whatever the body, so a retry with a corrected address looked booked while the business kept the old one. Once the hold is converted, the same parameters return the booking and different parameters get `idempotency_conflict` carrying its `booking_id`, matching 4.2.1 and 9.1.1. Section 9.1.1 now says what "same parameters" means. Mirrored in 4.2.1, 9.4.3, the schemas and `site-docs`. Behavior change: a business that returned the booking for any replay now returns 409 when the body differs
+- The checker accepts any 9.4.3 protocol error in a vector and checks it against its row; before, only the 11 codes in 10.1.1 could be pinned. Added flow vectors 108 to 110
+
+---
+
 ## 10/11/26 at 14:19:37 by [Ran Yahalom](mailto:ranya@wix.com)
 
 - Stated in Section 11.4.5 and on the extensions page that a submission which fails the answer-entry schema is a `validation_error`, and that question-level outcome codes apply only after the submission matches that schema. A bare value would otherwise be easy to report as `booking_question_answer_missing`

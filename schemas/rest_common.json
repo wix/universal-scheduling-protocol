@@ -31,6 +31,10 @@
           "format": "uri-reference",
           "description": "URI reference identifying the specific occurrence."
         },
+        "booking_id": {
+          "type": "string",
+          "description": "Present only on idempotency_conflict for a POST /bookings whose converted hold_id was reused with different parameters: the existing booking (specification Section 5.3.1)."
+        },
         "errors": {
           "type": "array",
           "description": "Detailed validation errors.",

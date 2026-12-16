@@ -514,7 +514,7 @@
         }
       },
       "Conflict": {
-        "description": "Idempotency key conflict",
+        "description": "Idempotency conflict: an Idempotency-Key, or on POST /bookings a converted hold_id, reused with different parameters. On a hold_id the body carries booking_id. See specification.md Sections 5.3.1 and 9.1.1.",
         "content": {
           "application/problem+json": {
             "schema": {

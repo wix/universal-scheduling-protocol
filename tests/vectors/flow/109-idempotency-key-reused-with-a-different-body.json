@@ -1,0 +1,99 @@
+{
+  "id": "109-idempotency-key-reused-with-a-different-body",
+  "section": "9.1.1",
+  "requirement": "idempotency-key-different-parameters",
+  "kind": "flow",
+  "binding": ["rest", "mcp"],
+  "expect": "reject",
+  "notes": "A booking without a hold. The first POST /bookings for 09:00 succeeds but the response is lost. Before the retry the buyer picks 10:00, and the platform rebuilds the body but keeps the Idempotency-Key. Returning the cached 09:00 booking would tell the platform that 10:00 is booked. A reused key with different parameters gets idempotency_conflict: 409 on REST, -32602 with data.code idempotency_conflict on MCP.",
+  "given": {
+    "service": {
+      "id": "svc_haircut_001",
+      "type": "appointment",
+      "requires_payment": false,
+      "confirmation_mode": "auto"
+    }
+  },
+  "when": [
+    {
+      "at": "2027-03-14T10:00:00Z",
+      "step": "create_booking",
+      "notes": "The booking is created; the response is lost.",
+      "precondition": { "idempotency_key": "3b9e7c1d-5a2f-4e8b-b6d0-7f4a2c9e1d85" },
+      "with": {
+        "service_id": "svc_haircut_001",
+        "slot_id": "slot_20270315_0900",
+        "buyer": { "first_name": "Alice", "last_name": "Williams", "email": "alice@example.com" }
+      },
+      "result": { "accepted": true, "http_status": 201, "booking_id": "bkg_idem_001" }
+    },
+    {
+      "at": "2027-03-14T10:02:00Z",
+      "step": "create_booking",
+      "notes": "Retry with the same Idempotency-Key and a different slot_id.",
+      "precondition": { "idempotency_key": "3b9e7c1d-5a2f-4e8b-b6d0-7f4a2c9e1d85" },
+      "with": {
+        "service_id": "svc_haircut_001",
+        "slot_id": "slot_20270315_1000",
+        "buyer": { "first_name": "Alice", "last_name": "Williams", "email": "alice@example.com" }
+      },
+      "error": {
+        "code": "idempotency_conflict",
+        "http_status": 409,
+        "jsonrpc_code": -32602,
+        "problem_type": "https://usp-protocol.dev/errors/idempotency-conflict"
+      }
+    }
+  ],
+  "then": {
+    "booking_created": false,
+    "platform_may_retry": false,
+    "retry_guidance": "Resend the original 09:00 body with the same key; the replay returns bkg_idem_001. Then reschedule it to 10:00."
+  },
+  "variants": [
+    {
+      "case": "identical retry with the same key",
+      "expect": "accept",
+      "when": [
+        {
+          "at": "2027-03-14T10:00:00Z",
+          "step": "create_booking",
+          "notes": "The booking is created; the response is lost.",
+          "precondition": { "idempotency_key": "3b9e7c1d-5a2f-4e8b-b6d0-7f4a2c9e1d85" },
+          "with": {
+            "service_id": "svc_haircut_001",
+            "slot_id": "slot_20270315_0900",
+            "buyer": { "first_name": "Alice", "last_name": "Williams", "email": "alice@example.com" }
+          },
+          "result": { "accepted": true, "http_status": 201, "booking_id": "bkg_idem_001" }
+        },
+        {
+          "at": "2027-03-14T10:02:00Z",
+          "step": "create_booking",
+          "notes": "Retry with the same Idempotency-Key and the same body.",
+          "precondition": { "idempotency_key": "3b9e7c1d-5a2f-4e8b-b6d0-7f4a2c9e1d85" },
+          "with": {
+            "service_id": "svc_haircut_001",
+            "slot_id": "slot_20270315_0900",
+            "buyer": { "first_name": "Alice", "last_name": "Williams", "email": "alice@example.com" }
+          },
+          "result": { "accepted": true, "http_status": 201, "booking_id": "bkg_idem_001" }
+        }
+      ],
+      "then": { "booking_created": false },
+      "why": "Section 9.1.1: a previously seen key with the same parameters returns the cached result without re-executing."
+    }
+  ],
+  "wrong_answers": [
+    {
+      "behaviour": "return the cached 09:00 booking",
+      "violates": "9.1.1",
+      "why": "The platform reads the 201 as the 10:00 booking and tells the buyer so; the buyer arrives an hour late."
+    },
+    {
+      "behaviour": "create a second booking for 10:00",
+      "violates": "9.1.1 and 5.3.1",
+      "why": "The buyer now holds two bookings, and the 09:00 one is a no-show nobody planned."
+    }
+  ]
+}

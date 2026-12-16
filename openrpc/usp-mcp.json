@@ -3999,6 +3999,10 @@
               "$ref": "https://usp-protocol.dev/schemas/profile.json#/$defs/AuthorizationMechanism",
               "description": "OPTIONAL discriminator naming the mechanism the failure relates to. RECOMMENDED on signature_missing, signature_invalid and signature_expired, which now cover both RFC 9421 signatures and platform_key_pop proofs and are otherwise ambiguous to a caller deciding what to correct."
             },
+            "booking_id": {
+              "type": "string",
+              "description": "REQUIRED on idempotency_conflict for a POST /bookings whose converted hold_id was reused with different parameters, absent otherwise: the existing booking. See specification.md Section 5.3.1."
+            },
             "nonce": {
               "type": "string",
               "description": "REQUIRED on proof_nonce_required, absent otherwise. The server-supplied nonce the platform MUST include in a freshly built proof when retrying. A business MAY enable nonces unilaterally without a flag day, because platforms are required to support being challenged even when they never volunteer a nonce."

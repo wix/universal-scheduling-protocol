@@ -176,7 +176,7 @@ Creates a new booking for a service at a specific time slot. Resource selection 
 | `booking_question_assessment_token` | string | Conditional | Token from an `eligible` preflight check. **REQUIRED** when the service has an applicable required preflight set. |
 
 !!! tip "Idempotency"
-    - **With a hold:** The business **SHOULD** treat `hold_id` as a natural idempotency key. A second `POST /bookings` with the same `hold_id` **MUST** return the existing booking.
+    - **With a hold:** The business **SHOULD** treat `hold_id` as a natural idempotency key. Once the hold is converted, a later `POST /bookings` with the same `hold_id` and the same parameters as the request that converted it **MUST** return the existing booking. One with different parameters **MUST** be rejected with `idempotency_conflict` (`409 Conflict`), with or without an `Idempotency-Key`, and the error **MUST** carry the existing booking's `booking_id`: a `booking_id` member on REST, `data.booking_id` on MCP. The business **MUST** be able to make that comparison for as long as it recognizes the `hold_id`; a `hold_id` it no longer recognizes is an unknown hold.
     - **Without a hold:** Platforms **SHOULD** send an `Idempotency-Key` header. The business **MUST** honor it.
 
 === "Request (with hold)"

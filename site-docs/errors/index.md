@@ -22,7 +22,7 @@ specification Section 9.4.3.
 - [`digest-mismatch`](digest-mismatch.md): The supplied content digest does not match the request content.
 - [`entry-not-found`](entry-not-found.md): The waitlist entry does not exist. Requires the waitlist capability.
 - [`hold-limit-exceeded`](hold-limit-exceeded.md): The buyer has reached the allowed concurrent hold limit.
-- [`idempotency-conflict`](idempotency-conflict.md): An idempotency key was reused with a different request.
+- [`idempotency-conflict`](idempotency-conflict.md): An idempotency key or a converted hold ID was reused with different parameters.
 - [`invalid-profile-url`](invalid-profile-url.md): The profile URL is malformed, non-HTTPS, or unresolvable.
 - [`invalid-request`](invalid-request.md): The request is malformed or violates protocol requirements.
 - [`key-not-found`](key-not-found.md): The verification key identified by the request could not be found.

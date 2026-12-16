@@ -112,10 +112,11 @@ A hold exists to make the gap between slot selection and booking safe. That is o
 | `expired` | No | `slot_unavailable` | stays `expired` |
 | `released` | Yes | `hold_expired` | stays `released` |
 | `released` | No | `slot_unavailable` | stays `released` |
-| `converted` | n/a | (success, idempotent replay) | stays `converted` |
+| `converted`, same parameters | n/a | (success, idempotent replay) | stays `converted` |
+| `converted`, different parameters | n/a | `idempotency_conflict` | stays `converted` |
 | `active`, `party_size` exceeds `spots` | n/a | `capacity_exceeded` | stays `active` |
 
-Two rows are deliberate. A `converted` hold replayed with the same request returns the **existing** booking rather than an error, which is what makes `hold_id` usable as an idempotency key. And `capacity_exceeded` leaves the hold `active`, so the platform can retry with a `party_size` that fits instead of losing the reservation.
+Two rows are deliberate. A `converted` hold replayed with the same parameters as the request that converted it returns the **existing** booking rather than an error, and one replayed with different parameters gets `idempotency_conflict`, which is what makes `hold_id` usable as an idempotency key. And `capacity_exceeded` leaves the hold `active`, so the platform can retry with a `party_size` that fits instead of losing the reservation.
 
 An unrecognized `hold_id` returns `validation_error`, not `hold_expired`: the platform needs to tell a bad identifier from a lapsed reservation.
 
